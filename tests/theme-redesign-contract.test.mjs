@@ -13,11 +13,18 @@ test('seven unique themes with classic default and original option',()=>{
  assert.equal(setSuTheme(root,'ruby'),'ruby');assert.equal(getSuTheme(root),'ruby');
  assert.equal(setSuTheme(root,'not-a-theme'),'classic');
 });
-test('existing public routes retain canonical, embedded tool and consent',()=>{
+test('existing public routes retain canonical, functional tool and consent',()=>{
  for(const slug of routes){
   const html=read('../public/'+slug+'/index.html');
   assert.match(html,new RegExp('rel="canonical" href="https://sorteador\\.shadownink\\.com/'+slug+'/"'));
-  assert.match(html,/<iframe\b/);assert.match(html,/su-ga4-consent-v1/);
+  if(slug==='roleta-online'){
+   assert.doesNotMatch(html,/<iframe\b/);
+   assert.match(html,/id="wheel-options"/);
+   assert.match(html,/id="wheel-spin"/);
+   assert.match(html,/id="wheel-result"/);
+   assert.match(html,/src="\/roleta-online\/wheel\.mjs"/);
+  }else assert.match(html,/<iframe\b/);
+  assert.match(html,/su-ga4-consent-v1/);
   assert.match(html,/mountSuSeoShell/);
  }
 });

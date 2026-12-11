@@ -15,7 +15,12 @@
     "billing:network-check": "node scripts/check-mp-network.mjs",
     "billing:create-plan": "node scripts/create-mp-plan.mjs",
     "billing:audit-subscriptions": "node scripts/audit-mp-subscriptions.mjs",
-    "billing:reconcile-readonly": "node scripts/reconcile-mp-readonly.mjs"
+    "billing:reconcile-readonly": "node scripts/reconcile-mp-readonly.mjs",
+    "seo:sitemap": "node scripts/generate-sitemap.mjs",
+    "predeploy": "npm run seo:sitemap && npm run seo:audit",
+    "seo:indexnow": "node scripts/indexnow.mjs",
+    "seo:audit": "node scripts/seo-audit.mjs",
+    "seo:indexnow:changed": "node scripts/indexnow-changed.mjs"
   },
   "devDependencies": {
     "@playwright/test": "1.64.1",
