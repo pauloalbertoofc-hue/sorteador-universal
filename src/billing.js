@@ -9,7 +9,10 @@ export class BillingError extends Error {
 const denied = () => { throw new BillingError('Não foi possível validar a assinatura.', 502); };
 const cents = value => Number.isFinite(Number(value)) && Math.abs(Number(value) * 100 - Math.round(Number(value) * 100)) < 1e-6 ? Math.round(Number(value) * 100) : NaN;
 const date = value => typeof value === 'string' ? Date.parse(value) : NaN;
-const sameId = (a, b) => a != null && b != null && String(a) === String(b);
+// IDs supplied by the provider must be scalar and losslessly representable.
+const validId = value => (typeof value === 'string' || (Number.isSafeInteger(value) && value >= 0))
+  && idPattern.test(String(value)) && !/^(?:null|undefined|nan)$/i.test(String(value));
+const sameId = (a, b) => validId(a) && validId(b) && String(a) === String(b);
 export const billingConfigured = env => !!(env.MP_ACCESS_TOKEN && env.MP_WEBHOOK_SECRET && /^[a-f0-9]{32}$/i.test(env.MP_PLAN_ID || '') && site(env));
 function site(env) {
   try { const u = new URL(env.PUBLIC_SITE_URL); return u.protocol === 'https:' && !u.username && !u.password && u.pathname === '/' && !u.search && !u.hash ? u.origin : null; } catch { return null; }
@@ -54,7 +57,11 @@ async function mp(env, path, {method = 'GET', body, key, allowNotFound = false} 
     }
     throw new BillingError('Não foi possível confirmar a operação no Mercado Pago.', 502);
   }
-  try { return await res.json(); } catch {
+  try {
+    const value = await res.json();
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('invalid_provider_object');
+    return value;
+  } catch {
     if (method === 'POST' && path === '/preapproval/') console.warn('[SU_BILLING] checkout_provider_diagnostic', {phase: 'invalid_json'});
     throw new BillingError('Resposta inválida do Mercado Pago.', 502);
   }
@@ -67,7 +74,7 @@ async function searchAll(env, path) {
     if (!Array.isArray(result.results) || !Number.isInteger(result.paging?.total) || result.paging.total < 0 || result.paging.total > 500 || (total !== undefined && total !== result.paging.total)) denied();
     total = result.paging.total;
     for (const item of result.results) {
-      if (item == null || item.id == null || !idPattern.test(String(item.id)) || seen.has(String(item.id))) denied();
+      if (item == null || !validId(item.id) || seen.has(String(item.id))) denied();
       seen.add(String(item.id)); rows.push(item);
     }
     if (rows.length === total) return rows;
@@ -76,7 +83,7 @@ async function searchAll(env, path) {
   throw new BillingError('Histórico de cobrança requer reconciliação.', 502);
 }
 export const mpGet = (env, id, options = {}) => {
-  if (!idPattern.test(String(id))) denied();
+  if (!validId(id)) denied();
   return mp(env, `/preapproval/${encodeURIComponent(id)}`, options);
 };
 function schedule(value) {
@@ -92,7 +99,7 @@ async function context(env, requireActive = false) {
   return {seller, plan};
 }
 function owned(sub, user, ctx, expectedId) {
-  if (!sub || sub.id == null || !idPattern.test(String(sub.id)) || (expectedId && !sameId(sub.id, expectedId)) || sub.external_reference !== user.id || !sameId(sub.collector_id, ctx.seller.id) || sub.preapproval_plan_id !== ctx.plan.id || !schedule(sub.auto_recurring)) denied();
+  if (!sub || !validId(sub.id) || (expectedId && !sameId(sub.id, expectedId)) || sub.external_reference !== user.id || !sameId(sub.collector_id, ctx.seller.id) || sub.preapproval_plan_id !== ctx.plan.id || !schedule(sub.auto_recurring)) denied();
   if (!['pending', 'authorized', 'paused', 'cancelled'].includes(sub.status)) denied();
   const end = sub.auto_recurring.end_date;
   if (end && !Number.isFinite(date(end))) denied();
@@ -162,7 +169,7 @@ async function paidPeriod(env, sub) {
   if (due.filter(item => date(item.debit_date) === date(charge.debit_date)).length !== 1) throw new BillingError('Cobranças simultâneas requerem reconciliação.', 502);
   if (!sameId(charge.preapproval_id, sub.id)) denied();
   if (charge.status !== 'processed' || charge.payment?.status !== 'approved') return {active: false, status: 'payment_pending'};
-  if (charge.payment.id == null || !idPattern.test(String(charge.payment.id))) denied();
+  if (!validId(charge.payment.id)) denied();
   const payment = await mp(env, `/v1/payments/${encodeURIComponent(charge.payment.id)}`);
   if (!sameId(payment.id, charge.payment.id) || !sameId(payment.collector_id, sub.collector_id) || !sameId(payment.payer?.id, sub.payer_id) || payment.currency_id !== 'BRL' || cents(payment.transaction_amount) !== PRICE) denied();
   if (payment.status !== 'approved' || Number(payment.transaction_amount_refunded || 0) !== 0) return {active: false, status: 'payment_pending'};
@@ -325,7 +332,7 @@ export async function webhook(req, env, url) {
   const ts = parts.filter(([key]) => key === 'ts'), sig = parts.filter(([key]) => key === 'v1');
   const stamp = ts[0]?.[1], signature = sig[0]?.[1];
   const numeric = Number(stamp), time = numeric < 1e12 ? numeric * 1000 : numeric;
-  if (!raw || !idPattern.test(raw)) webhookReject('resource_id_missing_or_invalid');
+  if (!validId(raw)) webhookReject('resource_id_missing_or_invalid');
   if (!rid || !/^[\w-]{1,128}$/.test(rid)) webhookReject('request_id_missing_or_invalid');
   if (ts.length !== 1 || sig.length !== 1 || !/^\d{10,16}$/.test(stamp || '') || !/^[a-f0-9]{64}$/i.test(signature || '')) webhookReject('signature_headers_missing_or_malformed');
   if (!Number.isFinite(time) || Math.abs(Date.now() - time) > 300000) webhookReject('timestamp_outside_window');
@@ -356,7 +363,7 @@ export async function webhook(req, env, url) {
   const text = await req.text();
   if (text.length > 12000) throw new BillingError('Evento grande demais.', 413);
   let body; try { body = JSON.parse(text); } catch {throw new BillingError('Evento inválido.', 400);}
-  if (String(body.data?.id) !== raw) throw new BillingError('Evento não corresponde à assinatura.', 400);
+  if (!body || typeof body !== 'object' || Array.isArray(body) || !sameId(body.data?.id, raw)) throw new BillingError('Evento não corresponde à assinatura.', 400);
   const type = body.type || url.searchParams.get('type');
   if (!['subscription_preapproval', 'subscription_authorized_payment', 'payment'].includes(type)) return {ok: true, ignored: true};
   const eventKey = await digest(`${rid}:${stamp}:${signature.toLowerCase()}`);
@@ -365,14 +372,16 @@ export async function webhook(req, env, url) {
   if (type === 'subscription_preapproval') {
     const sub = await mpGet(env, raw, {allowNotFound: true});
     if (!sub) {console.info('[SU_BILLING] webhook_resource_not_found', {type}); return {ok: true, ignored: true};}
+    if (!sameId(sub.id, raw)) denied();
     userId = sub.external_reference; providerId = sub.id;
   }
   else if (type === 'subscription_authorized_payment') {
     const charge = await mp(env, `/authorized_payments/${encodeURIComponent(raw)}`, {allowNotFound: true});
     if (!charge) {console.info('[SU_BILLING] webhook_resource_not_found', {type}); return {ok: true, ignored: true};}
-    if (!sameId(charge.id, raw) || !idPattern.test(String(charge.preapproval_id))) denied();
+    if (!sameId(charge.id, raw) || !validId(charge.preapproval_id)) denied();
     const sub = await mpGet(env, charge.preapproval_id, {allowNotFound: true});
     if (!sub) {console.info('[SU_BILLING] webhook_resource_not_found', {type}); return {ok: true, ignored: true};}
+    if (!sameId(sub.id, charge.preapproval_id)) denied();
     userId = sub.external_reference; providerId = sub.id;
   } else {
     const payment = await mp(env, `/v1/payments/${encodeURIComponent(raw)}`, {allowNotFound: true});
