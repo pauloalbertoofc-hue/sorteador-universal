@@ -1,0 +1,25 @@
+name: Audit validation (no deploy)
+on:
+  push:
+    branches:
+      - fix/auditoria-seguranca-publicidade
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci
+      - run: npm run check
+      - run: node --check public/theme-system/home.mjs
+      - run: npm test
