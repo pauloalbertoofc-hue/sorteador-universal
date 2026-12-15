@@ -82,7 +82,7 @@ test('saved participant collections are local and bounded', () => {
   assert.match(html, /id="collectionName"/);
   assert.match(html, /id="saveCollection"/);
   assert.match(html, /collections\.length>=10/);
-  assert.match(html, /localStorage\.setItem\(collectionKey,JSON\.stringify\(collections\)\)/);
+  assert.match(html, /localStorage\.setItem\(collectionKey,JSON\.stringify\(next\)\)/);
 });
 
 test('result cards are generated locally and shared with a fallback download', () => {
@@ -102,7 +102,7 @@ test('v2.3 design system keeps mobile navigation bounded', () => {
   assert.match(html, /id="free-tools-design-v23"/);
   assert.match(html, /\.tabs\{top:auto!important;bottom:0!important;height:auto!important/);
   assert.match(html, /max-height:110px/);
-  assert.match(html, /Versão 2\.[56]/);
+  assert.match(html, /Gratuito · Instalável/);
 });
 
 test('v2.5 public rooms have accessible create, join, copy and draw controls', () => {
