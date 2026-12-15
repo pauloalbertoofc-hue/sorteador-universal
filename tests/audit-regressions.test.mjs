@@ -91,6 +91,20 @@ test('Pro preserva as opções necessárias e comunica o armazenamento local',()
  assert.ok(fields.numbers.includes('sortAscending'));
  for(const key of ['teamMode','teamSize','teamnames'])assert.ok(fields.teams.includes(key));
  for(const key of ['excludeWinners','wheelSpeed'])assert.ok(fields.names.includes(key));
- assert.match(theme,/Até 100 configurações salvas neste navegador/);
- assert.match(html,/até 100 configurações neste navegador/);
+ assert.match(theme,/100 configurações no Estúdio Pro, neste navegador/);
+ assert.match(html,/até 100 configurações salvas neste navegador/);
+});
+
+for(const [fn,key,state,status] of [['saveCollections','collectionKey','collections','#collectionMessage'],['saveDrawPresets','drawPresetKey','drawPresets','#drawPresetStatus']]){
+ test(fn+' preserva dados quando armazenamento falha',()=>{
+ const f=fixture();let fail=true;f.ctx.localStorage={setItem(){if(fail)throw Error('quota')}};
+ f.run('let '+key+'="test",'+state+'=[{name:"original"}];function renderCollections(){} function renderDrawPresets(){}');
+ const start=html.indexOf('function '+fn+'(');assert.ok(start>=0);const end=html.indexOf('return true}',start);assert.ok(end>start);
+ f.run(html.slice(start,end+'return true}'.length));
+ assert.equal(f.run(fn+'([{name:"novo"}])'),false);assert.equal(f.run(state+'[0].name'),'original');assert.match(f.get(status).textContent,/Não foi possível/);
+ fail=false;assert.equal(f.run(fn+'([{name:"novo"}])'),true);assert.equal(f.run(state+'[0].name'),'novo');
+ });
+}
+test('formulário principal precede instalação e salas',()=>{
+ const form=html.indexOf('<section class="panel">');assert.ok(form>=0);assert.ok(form<html.indexOf('<section class="install-section"'));assert.ok(form<html.indexOf('<section id="roomStudio"'));
 });
