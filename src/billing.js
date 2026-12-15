@@ -67,7 +67,7 @@ async function searchAll(env, path) {
     if (!Array.isArray(result.results) || !Number.isInteger(result.paging?.total) || result.paging.total < 0 || result.paging.total > 500 || (total !== undefined && total !== result.paging.total)) denied();
     total = result.paging.total;
     for (const item of result.results) {
-      if (!idPattern.test(String(item.id)) || seen.has(String(item.id))) denied();
+      if (item == null || item.id == null || !idPattern.test(String(item.id)) || seen.has(String(item.id))) denied();
       seen.add(String(item.id)); rows.push(item);
     }
     if (rows.length === total) return rows;
@@ -92,7 +92,7 @@ async function context(env, requireActive = false) {
   return {seller, plan};
 }
 function owned(sub, user, ctx, expectedId) {
-  if (!sub || !idPattern.test(String(sub.id)) || (expectedId && !sameId(sub.id, expectedId)) || sub.external_reference !== user.id || !sameId(sub.collector_id, ctx.seller.id) || sub.preapproval_plan_id !== ctx.plan.id || !schedule(sub.auto_recurring)) denied();
+  if (!sub || sub.id == null || !idPattern.test(String(sub.id)) || (expectedId && !sameId(sub.id, expectedId)) || sub.external_reference !== user.id || !sameId(sub.collector_id, ctx.seller.id) || sub.preapproval_plan_id !== ctx.plan.id || !schedule(sub.auto_recurring)) denied();
   if (!['pending', 'authorized', 'paused', 'cancelled'].includes(sub.status)) denied();
   const end = sub.auto_recurring.end_date;
   if (end && !Number.isFinite(date(end))) denied();
@@ -162,7 +162,7 @@ async function paidPeriod(env, sub) {
   if (due.filter(item => date(item.debit_date) === date(charge.debit_date)).length !== 1) throw new BillingError('Cobranças simultâneas requerem reconciliação.', 502);
   if (!sameId(charge.preapproval_id, sub.id)) denied();
   if (charge.status !== 'processed' || charge.payment?.status !== 'approved') return {active: false, status: 'payment_pending'};
-  if (!idPattern.test(String(charge.payment.id))) denied();
+  if (charge.payment.id == null || !idPattern.test(String(charge.payment.id))) denied();
   const payment = await mp(env, `/v1/payments/${encodeURIComponent(charge.payment.id)}`);
   if (!sameId(payment.id, charge.payment.id) || !sameId(payment.collector_id, sub.collector_id) || !sameId(payment.payer?.id, sub.payer_id) || payment.currency_id !== 'BRL' || cents(payment.transaction_amount) !== PRICE) denied();
   if (payment.status !== 'approved' || Number(payment.transaction_amount_refunded || 0) !== 0) return {active: false, status: 'payment_pending'};
