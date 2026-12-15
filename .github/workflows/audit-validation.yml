@@ -11,7 +11,7 @@ permissions:
 jobs:
   validate:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
@@ -22,4 +22,7 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: node --check public/theme-system/home.mjs
-      - run: npm test
+      - name: Install Chromium for browser tests
+        run: npx playwright install --with-deps chromium
+      - name: Run tests with bounded execution
+        run: node --test --test-reporter=tap --test-timeout=90000 --test-concurrency=1 tests/*.test.mjs
